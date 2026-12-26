@@ -1,0 +1,1508 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CODE-DASH — コードを打って走らせるタイピングゲーム</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700;800&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#040301;
+  --bg-2:#080604;
+  --rule:#191510;
+  --rule-2:#2b241b;
+  --text:#ece8dc;
+  --dim:#a39b8a;
+  --comment:#6e6859;
+  --note:#9a917e;
+  --lnum:#453f36;
+  --orange:#f2913b;
+  --orange-hi:#ffb25e;
+  --yellow:#e7b83d;
+  --cyan:#49c6e8;
+  --red:#ff6a56;
+  --green:#a8cf53;
+  --mono:"JetBrains Mono","SF Mono","Fira Code",Menlo,Consolas,"Noto Sans Mono","Noto Sans JP","Noto Sans CJK JP",monospace;
+  --gut:46px;
+  --gap:14px;
+  --code-size:15px;
+  --code-lh:1.62;
+}
+*,*::before,*::after{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0;background:var(--bg);color:var(--text);
+  font-family:var(--mono);font-size:15px;line-height:1.65;
+  font-variant-ligatures:none;font-feature-settings:"calt" 0,"liga" 0,"dlig" 0;
+  overflow:hidden;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;
+  -webkit-tap-highlight-color:transparent;
+}
+button{font-family:inherit;color:inherit}
+::selection{background:rgba(242,145,59,.32);color:#fff}
+.hidden{display:none !important}
+
+/* ============ app frame ============ */
+.app{height:100vh;height:100dvh;display:flex;flex-direction:column;position:relative;overflow:hidden}
+.app::before{
+  content:"";position:absolute;inset:0;pointer-events:none;z-index:0;
+  background:
+    radial-gradient(900px 480px at 82% -14%, rgba(242,145,59,.075), transparent 62%),
+    radial-gradient(720px 420px at 0% 112%, rgba(73,198,232,.05), transparent 60%);
+}
+
+/* ============ top bar ============ */
+.topbar{
+  position:relative;z-index:5;flex:none;display:flex;align-items:center;gap:18px;
+  height:40px;padding:0 18px;border-bottom:1px solid var(--rule);
+  font-size:12.5px;color:var(--dim);background:rgba(4,3,1,.72);
+}
+.crumbs{display:flex;align-items:center;gap:7px;white-space:nowrap;min-width:0;overflow:hidden}
+.crumbs .glyph{color:var(--orange);font-weight:700;letter-spacing:-.06em}
+.crumbs .path{color:var(--comment)}
+.crumbs .sep{color:#38322a}
+.crumbs b{color:var(--text);font-weight:500}
+.top-right{margin-left:auto;display:flex;align-items:center;gap:16px}
+.top-hint{color:var(--comment);font-size:12px;white-space:nowrap}
+.sound-btn{
+  background:transparent;border:1px solid var(--rule-2);color:var(--dim);
+  padding:3px 11px 3px 9px;font-size:12px;cursor:pointer;white-space:nowrap;
+  transition:border-color .15s,color .15s;
+}
+.sound-btn:hover,.sound-btn:focus-visible{border-color:var(--orange);color:var(--text);outline:none}
+.sound-btn .kw{color:var(--orange)}
+
+/* ============ main / editor ============ */
+.main{position:relative;flex:1;min-height:0;display:flex;z-index:1}
+.editor{
+  flex:1;min-width:0;overflow-y:auto;overflow-x:hidden;position:relative;
+  scrollbar-width:thin;scrollbar-color:#221c15 transparent;
+}
+.editor::-webkit-scrollbar{width:10px}
+.editor::-webkit-scrollbar-thumb{background:#221c15;border:3px solid var(--bg)}
+.editor::-webkit-scrollbar-track{background:transparent}
+
+.minimap{
+  flex:none;width:84px;padding:20px 16px 0 0;overflow:hidden;
+  display:flex;flex-direction:column;gap:2px;align-items:flex-start;pointer-events:none;
+}
+.minimap i{display:block;height:2px;background:#2b251d;flex:none}
+.minimap i.hi{background:#8a5626}
+.minimap i.art{background:#4b3218}
+.minimap i.blank{background:transparent;height:2px}
+
+/* ============ screens ============ */
+.screen{max-width:1040px;margin:0 auto;padding:16px 24px 20px 22px;animation:fadein .28s ease}
+@keyframes fadein{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+
+/* ============ code list ============ */
+.code{
+  list-style:none;margin:0;padding:0;counter-reset:ln;
+  font-size:var(--code-size);line-height:var(--code-lh);
+  white-space:normal;
+}
+.code > li{
+  counter-increment:ln;position:relative;
+  display:grid;grid-template-columns:var(--gut) minmax(0,1fr);column-gap:var(--gap);
+  align-items:baseline;
+}
+.code > li::before{
+  content:counter(ln);grid-column:1;text-align:right;
+  color:var(--lnum);font-size:.8em;font-weight:400;
+  user-select:none;-webkit-user-select:none;position:relative;z-index:1;
+  transition:color .12s;
+}
+.code > li > .tx{grid-column:2;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal}
+
+/* tokens */
+.kw{color:var(--orange)}
+.op{color:var(--orange)}
+.fn{color:var(--yellow)}
+.st{color:var(--cyan)}
+.nu{color:var(--cyan)}
+.pw{color:#9d9483}
+.cm{color:var(--comment)}
+.note{color:var(--note)}
+.dim{color:var(--dim)}
+.okv{color:var(--green) !important}
+.badv{color:var(--red) !important}
+.q{color:var(--orange)}
+
+/* ASCII banner */
+.code > li.art-line{font-size:clamp(7px,1.95vw,19px);line-height:1.02;letter-spacing:0}
+.code > li.art-line::before{font-size:12px}
+.code > li.art-line .tx{white-space:pre;overflow-wrap:normal}
+.art{
+  color:transparent;
+  background:linear-gradient(90deg,#ffc87e 0%,#f2913b 46%,#dd6e25 100%);
+  -webkit-background-clip:text;background-clip:text;
+}
+
+/* caret line (current line, ready) */
+.code > li.caret-line{background:linear-gradient(90deg,rgba(242,145,59,.07),rgba(242,145,59,0) 70%)}
+.code > li.caret-line::before{color:var(--orange)}
+.code > li.caret-line .tx::before{
+  content:"▌";color:var(--orange);animation:blink 1.05s steps(1) infinite;
+}
+@keyframes blink{0%,62%{opacity:1}63%,100%{opacity:0}}
+
+/* ============ interactive code lines ============ */
+.act > .run,.act > .flag{
+  grid-column:2;display:flex;align-items:baseline;flex-wrap:wrap;gap:0 20px;
+  width:auto;margin:0 0 0 calc(-1 * (var(--gut) + var(--gap)));
+  padding:1px 10px 1px calc(var(--gut) + var(--gap));
+  border:0;background:transparent;color:inherit;text-align:left;
+  font:inherit;line-height:inherit;cursor:pointer;position:relative;z-index:0;
+  white-space:normal;transition:background .12s;
+}
+.run::after,.flag::after{
+  content:"";position:absolute;left:0;top:3px;bottom:3px;width:2px;
+  background:var(--orange);opacity:0;transition:opacity .12s;
+}
+.run:hover,.flag:hover,.run:focus-visible,.flag:focus-visible{
+  background:linear-gradient(90deg,rgba(242,145,59,.14),rgba(242,145,59,.05) 52%,rgba(242,145,59,0) 88%);
+  outline:none;
+}
+.run:hover::after,.flag:hover::after,.run:focus-visible::after,.flag:focus-visible::after{opacity:1}
+.code > li.act:has(.run:hover)::before,
+.code > li.act:has(.run:focus-visible)::before,
+.code > li.act:has(.flag:hover)::before,
+.code > li.act:has(.flag:focus-visible)::before{color:var(--orange)}
+
+.cp{flex:none;white-space:pre}
+.run .cp{min-width:26ch}
+.flag .cp{min-width:16ch;padding-left:2ch}
+.rbtn .cp{min-width:19ch}
+.cmt{flex:1 1 auto;min-width:0;white-space:pre-wrap}
+.cmt .meta{color:#78705e;font-size:.9em}
+.go{
+  flex:none;margin-left:auto;color:#8c6437;font-size:.86em;white-space:nowrap;
+  opacity:.72;transition:color .12s,opacity .12s;font-weight:500;
+}
+.run:hover .go,.run:focus-visible .go,.flag:hover .go,.flag:focus-visible .go{color:var(--orange-hi);opacity:1}
+kbd{
+  font-family:inherit;font-size:.88em;border:1px solid #3d3325;padding:0 5px;
+  color:inherit;background:rgba(255,255,255,.02);margin:0 2px;
+}
+
+/* flags */
+.flag .box{color:#6b6455;transition:color .12s}
+.flag .state{font-size:.8em;letter-spacing:.14em;color:#5d5546;font-weight:600}
+.flag.on .box{color:var(--yellow)}
+.flag.on .state{color:var(--yellow)}
+.flag.on .st{color:#ffd166}
+.flag.on{background:linear-gradient(90deg,rgba(231,184,61,.09),rgba(231,184,61,.02) 55%,rgba(231,184,61,0) 85%)}
+.flag.on::after{background:var(--yellow);opacity:1}
+
+/* ============ game screen ============ */
+.bar{white-space:pre}
+.bf{color:var(--cyan)}
+.bf.low{color:var(--red)}
+.bf.yf{color:var(--yellow)}
+.be{color:#2c2620}
+.num{font-weight:700;font-size:1.12em}
+.num.low{color:var(--red);animation:pulse .8s infinite}
+@keyframes pulse{50%{opacity:.5}}
+
+.jp-line .tx{font-size:1.07em}
+.prompt-line{--fs:clamp(25px,3.4vw,40px);font-size:var(--fs);line-height:1.32}
+.prompt-line::before{font-size:12px}
+.prompt-line.fs2{--fs:clamp(21px,2.75vw,33px)}
+.prompt-line.fs3{--fs:clamp(18px,2.2vw,28px)}
+.prompt-line.fs4{--fs:clamp(16px,1.85vw,24px)}
+.prompt-line.is-code{--fs:clamp(16px,2.0vw,26px)}
+.prompt-line .tx{display:block;white-space:pre-wrap;overflow-wrap:anywhere}
+.prompt-line.miss .tx{animation:shake .2s}
+.prompt-line.miss{background:linear-gradient(90deg,rgba(255,106,86,.14),rgba(255,106,86,0) 80%)}
+.prompt-line.hit{background:linear-gradient(90deg,rgba(231,184,61,.16),rgba(231,184,61,0) 85%)}
+@keyframes shake{25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
+
+.t-done{color:var(--yellow)}
+.t-todo{color:var(--cyan)}
+.t-cur{background:var(--cyan);color:#03161c;box-shadow:0 0 22px rgba(73,198,232,.35)}
+.prompt-line .t-done{color:var(--yellow) !important}
+.prompt-line .t-todo{color:var(--cyan) !important}
+.prompt-line .t-cur{background:var(--cyan) !important;color:#03161c !important}
+.prompt-line.miss .t-cur{background:var(--red) !important;box-shadow:0 0 22px rgba(255,106,86,.4)}
+.prompt-line .ch{white-space:pre}
+
+.miss-pop{
+  position:absolute;right:2px;top:50%;transform:translateY(-50%);
+  font-size:13px;color:var(--red);font-weight:700;letter-spacing:.1em;
+  opacity:0;pointer-events:none;white-space:nowrap;
+}
+.miss-pop.show{animation:missanim .5s ease}
+@keyframes missanim{0%{opacity:1;transform:translateY(-50%) scale(1.25)}100%{opacity:0;transform:translateY(-90%)}}
+
+/* paused: hide prompt */
+.paused-hide #q-label,.paused-hide #ja-text,.paused-hide #prompt-tx{visibility:hidden}
+
+/* log lines */
+.log-line .tx{color:var(--dim)}
+.log-line .tag{color:var(--text)}
+
+/* ============ result screen ============ */
+.result-wrap{display:flex;gap:40px;align-items:flex-start}
+.result-wrap .code{flex:1;min-width:0}
+.grade{flex:none;text-align:right;padding:30px 6px 0 0;min-width:190px}
+.g-label{font-size:11px;letter-spacing:.36em;color:var(--comment);font-weight:600}
+.g-rank{font-size:clamp(96px,12.6vw,176px);font-weight:800;line-height:.98;letter-spacing:-.05em;margin-top:4px}
+.g-msg{font-size:13px;color:var(--dim);margin-top:8px}
+.g-S{color:#ffd257;text-shadow:0 0 30px rgba(255,210,87,.35)}
+.g-A{color:var(--orange);text-shadow:0 0 28px rgba(242,145,59,.3)}
+.g-B{color:var(--cyan);text-shadow:0 0 24px rgba(73,198,232,.22)}
+.g-C{color:var(--text)}
+.g-D{color:var(--yellow)}
+.g-E,.g-F{color:var(--red);text-shadow:0 0 24px rgba(255,106,86,.25)}
+.grade{animation:fadein .4s ease .55s both}
+
+#code-result > li{opacity:0;animation:linein .24s ease forwards;animation-delay:calc(var(--k,0) * 55ms)}
+#code-result.instant > li{animation:none;opacity:1}
+#code-result.instant > .act{opacity:1}
+@keyframes linein{from{opacity:0;transform:translateX(-7px)}to{opacity:1;transform:none}}
+
+/* ============ pause overlay ============ */
+#pause-overlay{
+  position:absolute;inset:0;z-index:30;background:rgba(4,3,1,.9);
+  -webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);
+  display:flex;align-items:center;justify-content:center;padding:24px;
+  animation:fadein .16s ease;
+}
+.paused-box{
+  border:1px solid var(--rule-2);background:#080604;padding:22px 28px 20px;
+  min-width:min(500px,100%);max-width:560px;box-shadow:0 26px 70px rgba(0,0,0,.65);
+}
+.paused-box .p-line{font-size:14.5px;line-height:1.95;white-space:pre-wrap}
+.paused-box .p-hint{color:var(--comment);font-size:12.5px;margin-top:8px}
+.caret{display:inline-block;width:.55em;height:1.05em;background:var(--orange);vertical-align:-.16em;margin-left:4px;animation:blink 1.05s steps(1) infinite}
+.resume{
+  margin-top:16px;background:transparent;border:1px solid var(--rule-2);padding:8px 16px;
+  font-size:14px;cursor:pointer;transition:border-color .15s,background .15s;
+}
+.resume:hover,.resume:focus-visible{border-color:var(--orange);background:rgba(242,145,59,.1);outline:none}
+.resume .op{color:var(--orange)}
+
+/* ============ status bar ============ */
+.statusbar{
+  position:relative;z-index:5;flex:none;display:flex;align-items:center;gap:18px;
+  height:28px;padding:0 16px;border-top:1px solid var(--rule);
+  font-size:11.5px;color:#7a7364;background:#070503;white-space:nowrap;overflow:hidden;
+}
+.statusbar .seg{display:inline-flex;align-items:center;gap:6px}
+.statusbar .right{margin-left:auto;display:flex;gap:18px}
+.statusbar .branch{color:var(--orange)}
+.statusbar .pill{border:1px solid #2b241b;padding:0 7px;line-height:17px;color:#9a9180}
+.live-dot{width:6px;height:6px;background:#4a4338;display:inline-block;border-radius:50%}
+.st-running .live-dot{background:var(--yellow);animation:pulse 1s infinite}
+.st-paused .live-dot{background:var(--orange)}
+.st-done .live-dot{background:var(--cyan)}
+.st-ready .live-dot{background:#4a4338}
+
+/* ============ responsive ============ */
+@media (max-width:1080px){
+  .minimap{display:none}
+  .screen{padding-right:26px}
+}
+@media (max-width:760px){
+  :root{--gut:28px;--gap:10px;--code-size:13px}
+  .screen{padding:14px 14px 48px 10px}
+  .topbar{padding:0 12px;gap:10px}
+  .crumbs .path{display:none}
+  .top-hint{display:none}
+  .run,.flag{gap:0 12px}
+  .run .cp,.flag .cp,.rbtn .cp{min-width:0}
+  .cmt{flex-basis:100%}
+  .go{margin-left:0}
+  .result-wrap{flex-direction:column-reverse;gap:6px}
+  .grade{display:flex;align-items:baseline;gap:14px;text-align:left;padding:6px 0 0;min-width:0}
+  .g-rank{font-size:84px;margin-top:0}
+  .g-label{writing-mode:vertical-rl;letter-spacing:.2em}
+  .g-msg{margin-top:0}
+  .statusbar{gap:10px}
+  .hide-sm{display:none !important}
+}
+@media (hover:none){
+  .run .go,.flag .go{opacity:.95}
+}
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{animation-duration:.001ms !important;animation-delay:0ms !important;transition-duration:.001ms !important}
+}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- ===================== TOP BAR ===================== -->
+  <header class="topbar">
+    <div class="crumbs">
+      <span class="glyph">&lt;/&gt;</span>
+      <span class="path">~/code-dash</span><span class="sep">/</span><b id="fname">main.py</b>
+    </div>
+    <div class="top-right">
+      <span class="top-hint" id="top-hint">↑↓ えらぶ ・ Enter で実行</span>
+      <button class="sound-btn" id="mute-btn" type="button" aria-label="効果音の切り替え">♪ sound=<span class="kw">True</span></button>
+    </div>
+  </header>
+
+  <div class="main">
+    <main class="editor" id="editor">
+
+      <!-- ===================== TITLE ===================== -->
+      <section class="screen" id="screen-title">
+        <ol class="code" id="code-title">
+          <li><span class="tx"><span class="cm">#!/usr/bin/env python3</span></span></li>
+          <li class="art-line"><span class="tx"><span class="cm">#</span> <span class="art">   __________  ____  ______     ____  ___   _____ __  __</span></span></li>
+          <li class="art-line"><span class="tx"><span class="cm">#</span> <span class="art">  / ____/ __ \/ __ \/ ____/    / __ \/   | / ___// / / /</span></span></li>
+          <li class="art-line"><span class="tx"><span class="cm">#</span> <span class="art"> / /   / / / / / / / __/______/ / / / /| | \__ \/ /_/ /</span></span></li>
+          <li class="art-line"><span class="tx"><span class="cm">#</span> <span class="art">/ /___/ /_/ / /_/ / /__/_____/ /_/ / ___ |___/ / __  /</span></span></li>
+          <li class="art-line"><span class="tx"><span class="cm">#</span> <span class="art">\____/\____/_____/_____/    /_____/_/  |_/____/_/ /_/</span></span></li>
+          <li><span class="tx"><span class="cm"># </span><span class="note">code_dash.py — コードを打って走らせる、プログラミング風タイピングゲーム</span></span></li>
+          <li><span class="tx"><span class="kw">from</span> code_dash <span class="kw">import</span> <span class="fn">Game</span></span></li>
+          <li><span class="tx">game <span class="op">=</span> <span class="fn">Game</span><span class="op">(</span>sound<span class="op">=</span><span id="t-sound"><span class="kw">True</span></span><span class="op">,</span> flags<span class="op">=</span><span id="t-flags"><span class="op">[]</span></span><span class="op">)</span></span></li>
+          <li class="caret-line"><span class="tx">&#8203;</span></li>
+          <li><span class="tx"><span class="cm"># ── </span><span class="note">難易度をえらんで実行</span><span class="cm">（クリック / ↑↓ + Enter）──────────────────</span></span></li>
+
+          <li class="act">
+            <button class="run" type="button" data-course="normal" aria-label="普通コースを実行">
+              <span class="cp">game<span class="op">.</span><span class="fn">run</span><span class="op">(</span>mode<span class="op">=</span><span class="st">"normal"</span><span class="op">)</span></span>
+              <span class="cmt"><span class="cm"># </span><span class="note">普通 ・ 標準ビルド</span><span class="meta">   130s ・ 20 問</span></span>
+              <span class="go">▸ run <kbd>⏎</kbd></span>
+            </button>
+          </li>
+          <li class="act">
+            <button class="run" type="button" data-course="hard" aria-label="上級コースを実行">
+              <span class="cp">game<span class="op">.</span><span class="fn">run</span><span class="op">(</span>mode<span class="op">=</span><span class="st">"hard"</span><span class="op">)</span></span>
+              <span class="cmt"><span class="cm"># </span><span class="note">上級 ・ 実装フェーズ</span><span class="meta">   150s ・ 11 問</span></span>
+              <span class="go">▸ run <kbd>⏎</kbd></span>
+            </button>
+          </li>
+          <li class="act">
+            <button class="run" type="button" data-course="extreme" aria-label="激ムズコースを実行">
+              <span class="cp">game<span class="op">.</span><span class="fn">run</span><span class="op">(</span>mode<span class="op">=</span><span class="st">"extreme"</span><span class="op">)</span></span>
+              <span class="cmt"><span class="cm"># </span><span class="note">激ムズ ・ 本番デプロイ</span><span class="meta">   180s ・ 11 問</span></span>
+              <span class="go">▸ run <kbd>⏎</kbd></span>
+            </button>
+          </li>
+          <li class="act">
+            <button class="run" type="button" data-course="insane" aria-label="超激ムズコースを実行">
+              <span class="cp">game<span class="op">.</span><span class="fn">run</span><span class="op">(</span>mode<span class="op">=</span><span class="st">"insane"</span><span class="op">)</span></span>
+              <span class="cmt"><span class="cm"># </span><span class="note">超激ムズ ・ コードのみ</span><span class="meta">   200s ・ 8 問</span></span>
+              <span class="go">▸ run <kbd>⏎</kbd></span>
+            </button>
+          </li>
+
+          <li><span class="tx">&#8203;</span></li>
+          <li><span class="tx"><span class="cm"># ── </span><span class="note">フラグ</span><span class="cm">（下の行をクリックで ON / OFF）────────────────────</span></span></li>
+          <li><span class="tx">FLAGS <span class="op">= [</span></span></li>
+          <li class="act">
+            <button class="flag" type="button" role="switch" aria-checked="false" data-flag="slow" aria-label="のんびりモード">
+              <span class="cp"><span class="box">[ ]</span> <span class="st">"--slow"</span><span class="op">,</span></span>
+              <span class="cmt"><span class="cm"># </span><span class="note">のんびり</span> — 制限時間が 2.5 倍になる</span>
+              <span class="go"><span class="state">OFF</span></span>
+            </button>
+          </li>
+          <li class="act">
+            <button class="flag" type="button" role="switch" aria-checked="false" data-flag="nomiss" aria-label="ノーミスモード">
+              <span class="cp"><span class="box">[ ]</span> <span class="st">"--no-miss"</span><span class="op">,</span></span>
+              <span class="cmt"><span class="cm"># </span><span class="note">ノーミス</span> — 1 ミスで即終了する</span>
+              <span class="go"><span class="state">OFF</span></span>
+            </button>
+          </li>
+          <li><span class="tx"><span class="op">]</span></span></li>
+
+          <li><span class="tx"><span class="cm">"""</span></span></li>
+          <li><span class="tx"><span class="note">あそびかた</span></span></li>
+          <li><span class="tx"><span class="note">  - 日本語の下に出るローマ字を、そのまま入力します</span></span></li>
+          <li><span class="tx"><span class="note">  - shi/si, chi/ti, tsu/tu, fu/hu, nn/n など、複数の書き方に対応</span></span></li>
+          <li><span class="tx"><span class="note">  - コードは表示どおりに入力（＼ は ¥ キーでも OK ・ 大文字小文字は区別なし）</span></span></li>
+          <li><span class="tx"><span class="note">  - Esc で一時停止 ・ ランクは S / A / B / C / D / E / F</span></span></li>
+          <li><span class="tx"><span class="note">  - 物理キーボードで遊んでください</span></span></li>
+          <li><span class="tx"><span class="cm">"""</span></span></li>
+        </ol>
+      </section>
+
+      <!-- ===================== GAME ===================== -->
+      <section class="screen hidden" id="screen-game">
+        <ol class="code" id="code-game">
+          <li><span class="tx"><span class="cm"># session.py</span> <span class="cm">—</span> <span class="note" id="g-mode-note">普通 ・ 標準ビルド</span></span></li>
+          <li><span class="tx"><span class="kw">from</span> code_dash <span class="kw">import</span> <span class="fn">Session</span></span></li>
+          <li><span class="tx">&#8203;</span></li>
+          <li><span class="tx">session <span class="op">=</span> <span class="fn">Session</span><span class="op">(</span>mode<span class="op">=</span><span class="st" id="g-mode-str">"normal"</span><span class="op">,</span> flags<span class="op">=</span><span id="g-flags-str"><span class="op">[]</span></span><span class="op">)</span></span></li>
+          <li><span class="tx">&#8203;</span></li>
+          <li><span class="tx">time_left <span class="op">=</span> <span class="nu num" id="time-num">--</span><span class="cm">  # </span><span class="bar"><span class="bf" id="time-fill"></span><span class="be" id="time-rest"></span></span><span class="cm"> 残り時間</span></span></li>
+          <li><span class="tx">progress  <span class="op">=</span> <span class="nu" id="prog-num">00 / 00</span><span class="cm">  # </span><span class="bar"><span class="bf yf" id="prog-fill"></span><span class="be" id="prog-rest"></span></span><span class="cm"> <span id="prog-pct">0%</span></span></span></li>
+          <li><span class="tx">keys <span class="op">=</span> <span class="nu" id="st-keys">0</span>   miss <span class="op">=</span> <span class="nu" id="st-miss">0</span>   acc <span class="op">=</span> <span class="nu" id="st-acc">100%</span>   speed <span class="op">=</span> <span class="nu" id="st-speed">--</span><span class="cm"> r/s</span></span></li>
+          <li><span class="tx">&#8203;</span></li>
+          <li id="li-qlabel"><span class="tx" id="q-label"><span class="cm">#</span> Q01 / 20</span></li>
+          <li class="jp-line"><span class="tx" id="ja-text"><span class="cm">#</span> <span class="note">ことば</span></span></li>
+          <li class="prompt-line" id="prompt-line">
+            <span class="tx" id="prompt-tx"></span>
+            <span class="miss-pop" id="miss-pop">✕ miss</span>
+          </li>
+          <li><span class="tx">&#8203;</span></li>
+          <li><span class="tx"><span class="op">$</span> python3 session.py</span></li>
+          <li class="log-line"><span class="tx" id="log-1">&#8203;</span></li>
+          <li class="log-line"><span class="tx" id="log-2">&#8203;</span></li>
+          <li class="log-line"><span class="tx" id="log-3">&#8203;</span></li>
+        </ol>
+      </section>
+
+      <!-- ===================== RESULT ===================== -->
+      <section class="screen hidden" id="screen-result">
+        <div class="result-wrap">
+          <ol class="code" id="code-result">
+            <li><span class="tx"><span class="op">$</span> python3 session.py <span class="cm">--report</span></span></li>
+            <li><span class="tx">&#8203;</span></li>
+            <li><span class="tx">mode      <span class="op">=</span> <span class="st" id="r-mode">"normal"</span><span class="cm">         # </span><span class="note" id="r-mode-note">普通 ・ 標準ビルド</span></span></li>
+            <li><span class="tx">cleared   <span class="op">=</span> <span class="nu" id="r-cleared">20 / 20</span><span class="cm">          # </span><span class="nu" id="r-pct">100%</span></span></li>
+            <li><span class="tx">time      <span class="op">=</span> <span class="nu" id="r-time">96.4s</span><span class="cm">            # </span><span class="dim" id="r-limit">制限 130s</span></span></li>
+            <li><span class="tx">keys      <span class="op">=</span> <span class="nu" id="r-keys">412</span><span class="cm">              # </span><span class="dim" id="r-keys-note">ok 405 ・ miss 7</span></span></li>
+            <li><span class="tx">accuracy  <span class="op">=</span> <span class="nu" id="r-acc">98.3%</span></span></li>
+            <li><span class="tx">speed     <span class="op">=</span> <span class="nu" id="r-speed">4.61</span><span class="cm"> r/s</span></span></li>
+            <li><span class="tx">exit_code <span class="op">=</span> <span class="nu" id="r-exit">0</span><span class="cm">              # </span><span class="note" id="r-exit-note">ビルド成功</span></span></li>
+            <li><span class="tx">&#8203;</span></li>
+            <li><span class="tx">rank      <span class="op">=</span> <span class="st" id="r-rank">"A"</span><span class="cm">  # </span><span class="note" id="r-rank-note">高品質</span></span></li>
+            <li><span class="tx">&#8203;</span></li>
+            <li><span class="tx"><span class="cm"># </span><span class="note" id="r-comment">…</span></span></li>
+            <li><span class="tx">&#8203;</span></li>
+            <li class="act">
+              <button class="run rbtn" id="btn-retry" type="button">
+                <span class="cp">run_again<span class="op">(</span><span class="op">)</span></span>
+                <span class="cmt"><span class="cm"># </span><span class="note">もう一度おなじ難易度で</span></span>
+                <span class="go"><kbd>⏎</kbd> Enter</span>
+              </button>
+            </li>
+            <li class="act">
+              <button class="run rbtn xbtn" id="btn-xpost" type="button">
+                <span class="cp">post_to_x<span class="op">(</span><span class="op">)</span></span>
+                <span class="cmt"><span class="cm"># </span><span class="note">この結果を X にポスト</span></span>
+                <span class="go">𝕏 ↗</span>
+              </button>
+            </li>
+            <li class="act">
+              <button class="run rbtn" id="btn-back" type="button">
+                <span class="cp">select_course<span class="op">(</span><span class="op">)</span></span>
+                <span class="cmt"><span class="cm"># </span><span class="note">難易度をえらびなおす</span></span>
+                <span class="go"><kbd>Esc</kbd></span>
+              </button>
+            </li>
+          </ol>
+          <aside class="grade">
+            <div class="g-label">RANK</div>
+            <div class="g-rank g-C" id="g-rank">C</div>
+            <div class="g-msg" id="g-msg">まあまあ</div>
+          </aside>
+        </div>
+      </section>
+
+    </main>
+
+    <aside class="minimap" id="minimap" aria-hidden="true"></aside>
+
+    <!-- pause overlay -->
+    <div id="pause-overlay" class="hidden">
+      <div class="paused-box">
+        <div class="p-line"><span class="cm"># ── 一時停止中 — breakpoint hit</span></div>
+        <div class="p-line"><span class="op">(pdb)</span> continue<span class="caret"></span></div>
+        <div class="p-hint">Esc キー、または下のボタンで再開します</div>
+        <button class="resume" id="btn-resume" type="button"><span class="op">continue()</span> <kbd>Esc</kbd></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================== STATUS BAR ===================== -->
+  <footer class="statusbar">
+    <span class="seg branch">⎇ main</span>
+    <span class="seg hide-sm">✕ 0&nbsp;&nbsp;⚠ 0</span>
+    <span class="seg pill" id="sb-mode">mode: —</span>
+    <div class="right">
+      <span class="seg" id="sb-lncol">Ln 1, Col 1</span>
+      <span class="seg hide-sm">Spaces: 4</span>
+      <span class="seg hide-sm">UTF-8</span>
+      <span class="seg hide-sm">Python 3.12</span>
+      <span class="seg st-ready" id="sb-state"><span class="live-dot"></span><span id="sb-state-txt">ready</span></span>
+    </div>
+  </footer>
+</div>
+
+<script>
+"use strict";
+/* =====================================================================
+ * CODE-DASH — コードを打って走らせるタイピングゲーム
+ * ===================================================================== */
+
+/* ---------- kana → romaji tables ---------- */
+const ROMA = {
+  'あ':['a'],'い':['i'],'う':['u'],'え':['e'],'お':['o'],
+  'か':['ka'],'き':['ki'],'く':['ku'],'け':['ke'],'こ':['ko'],
+  'さ':['sa'],'し':['shi','si'],'す':['su'],'せ':['se'],'そ':['so'],
+  'た':['ta'],'ち':['chi','ti'],'つ':['tsu','tu'],'て':['te'],'と':['to'],
+  'な':['na'],'に':['ni'],'ぬ':['nu'],'ね':['ne'],'の':['no'],
+  'は':['ha'],'ひ':['hi'],'ふ':['fu','hu'],'へ':['he'],'ほ':['ho'],
+  'ま':['ma'],'み':['mi'],'む':['mu'],'め':['me'],'も':['mo'],
+  'や':['ya'],'ゆ':['yu'],'よ':['yo'],
+  'ら':['ra'],'り':['ri'],'る':['ru'],'れ':['re'],'ろ':['ro'],
+  'わ':['wa'],'を':['wo'],'ん':['n','nn','xn'],
+  'が':['ga'],'ぎ':['gi'],'ぐ':['gu'],'げ':['ge'],'ご':['go'],
+  'ざ':['za'],'じ':['ji','zi'],'ず':['zu'],'ぜ':['ze'],'ぞ':['zo'],
+  'だ':['da'],'ぢ':['di'],'づ':['du'],'で':['de'],'ど':['do'],
+  'ば':['ba'],'び':['bi'],'ぶ':['bu'],'べ':['be'],'ぼ':['bo'],
+  'ぱ':['pa'],'ぴ':['pi'],'ぷ':['pu'],'ぺ':['pe'],'ぽ':['po'],
+  'ゔ':['vu'],
+  'ー':['-'],'〜':['-'],' ':[' '],
+  'ぁ':['xa','la'],'ぃ':['xi','li'],'ぅ':['xu','lu'],'ぇ':['xe','le'],'ぉ':['xo','lo'],
+  'ゃ':['xya','lya'],'ゅ':['xyu','lyu'],'ょ':['xyo','lyo']
+};
+const COMBO = {
+  'き':{'ゃ':['kya'],'ゅ':['kyu'],'ょ':['kyo']},
+  'ぎ':{'ゃ':['gya'],'ゅ':['gyu'],'ょ':['gyo']},
+  'し':{'ゃ':['sha','sya'],'ゅ':['shu','syu'],'ょ':['sho','syo'],'ぇ':['she']},
+  'じ':{'ゃ':['ja','jya','zya'],'ゅ':['ju','jyu','zyu'],'ょ':['jo','jyo','zyo'],'ぇ':['je']},
+  'ち':{'ゃ':['cha','tya','cya'],'ゅ':['chu','tyu','cyu'],'ょ':['cho','tyo','cyo'],'ぇ':['che']},
+  'に':{'ゃ':['nya'],'ゅ':['nyu'],'ょ':['nyo']},
+  'ひ':{'ゃ':['hya'],'ゅ':['hyu'],'ょ':['hyo']},
+  'び':{'ゃ':['bya'],'ゅ':['byu'],'ょ':['byo']},
+  'ぴ':{'ゃ':['pya'],'ゅ':['pyu'],'ょ':['pyo']},
+  'み':{'ゃ':['mya'],'ゅ':['myu'],'ょ':['myo']},
+  'り':{'ゃ':['rya'],'ゅ':['ryu'],'ょ':['ryo']},
+  'ふ':{'ぁ':['fa'],'ぃ':['fi']},
+  'う':{'ぁ':['wha','va']},
+  'て':{'ぃ':['thi']},
+  'で':{'ぃ':['dhi']},
+  'と':{'ぅ':['tu']},
+  'ど':{'ぅ':['du']},
+  'い':{'ぇ':['ye']}
+};
+const SMALL_Y = 'ゃゅょぁぃぅぇぉ';
+
+/* 日本語キーボードで刻印どおりの文字が出なくても受け付けるための正規化
+   例: Mac の JIS キーボードでは \ キーが ¥ を出す / 全角入力では ＼ になる */
+const KEY_VARIANTS = {
+  '¥':'\\', '￥':'\\', '＼':'\\', '⧵':'\\', '∖':'\\',
+  '‐':'-', '‑':'-', '−':'-', '–':'-', '—':'-', '―':'-', 'ー':'-', 'ｰ':'-',
+  '’':"'", '‘':"'", '“':'"', '”':'"', '　':' '
+};
+function normKey(ch){
+  let c = ch;
+  if (c.length === 1 && c.charCodeAt(0) > 0x7e){
+    const n = c.normalize('NFKC');
+    if (n.length === 1) c = n;
+  }
+  if (Object.prototype.hasOwnProperty.call(KEY_VARIANTS, c)) c = KEY_VARIANTS[c];
+  return c.toLowerCase();
+}
+
+/* split kana → romaji units, with a canonical display form for each unit */
+function splitKana(str){
+  const chars = Array.from(str).filter(c => c !== ' ' && c !== '　');
+  const units = [];
+  for (let i = 0; i < chars.length; i++){
+    const c = chars[i];
+    const last = units[units.length - 1];
+    if (SMALL_Y.includes(c) && last && last.kana.length === 1 && COMBO[last.base] && COMBO[last.base][c]){
+      units[units.length - 1] = { base: last.base + c, kana: last.kana + c, roma: COMBO[last.base][c].slice() };
+      continue;
+    }
+    if (ROMA[c]) units.push({ base: c, kana: c, roma: ROMA[c].slice() });
+    else units.push({ base: c, kana: c, roma: [c.toLowerCase()] });
+  }
+  /* っ : geminate — xtu / ltu / or the first consonant of the next unit */
+  for (let i = 0; i < units.length; i++){
+    if (units[i].base !== 'っ') continue;
+    let cands = ['xtu', 'xtsu', 'ltu', 'ltsu'];
+    const nx = units[i + 1];
+    if (nx){
+      for (const r of nx.roma){
+        const ch = r[0];
+        if (ch && !cands.includes(ch)) cands.push(ch);
+      }
+    }
+    units[i].roma = cands;
+  }
+  /* canonical display string per unit */
+  units.forEach((u, i) => {
+    if (u.base === 'っ'){
+      const nx = units[i + 1];
+      const ch = nx && nx.roma[0] ? nx.roma[0][0] : '';
+      u.canon = (ch && ch !== 'x' && ch !== 'l') ? ch : 'xtu';
+    } else if (u.base === 'ん'){
+      u.canon = 'n';
+    } else {
+      u.canon = u.roma[0];
+    }
+  });
+  return units;
+}
+
+/* ---------- matchers ---------- */
+/* Japanese kana matcher: keeps a frontier of parses so ambiguous romaji
+   (n / nn, shi / si, geminate っ ...) all work. */
+class KanaMatcher {
+  constructor(kana){
+    this.units = splitKana(kana);
+    this.states = [{ i: 0, p: '' }];
+    this.pos = 0;
+    this.typed = new Array(this.units.length).fill(null);
+  }
+  feed(ch){
+    ch = normKey(ch);
+    if (this.done) return true;
+    const next = [];
+    const seen = new Set();
+    for (const st of this.states){
+      const u = this.units[st.i];
+      if (!u) continue;
+      for (const cand of u.roma){
+        const np = st.p + ch;
+        if (!cand.startsWith(np)) continue;
+        if (cand === np){
+          const k = (st.i + 1) + '|';
+          if (!seen.has(k)){ seen.add(k); next.push({ i: st.i + 1, p: '' }); }
+          if (this.typed[st.i] == null) this.typed[st.i] = np;
+        } else {
+          const k = st.i + '|' + np;
+          if (!seen.has(k)){ seen.add(k); next.push({ i: st.i, p: np }); }
+        }
+      }
+    }
+    if (next.length === 0){
+      /* ミス: ここまでの進捗は残す（途中まで打てた接頭辞も消さない） */
+      let best = this.states[0];
+      for (const st of this.states){
+        if (st.i > best.i || (st.i === best.i && st.p.length > best.p.length)) best = st;
+      }
+      this.states = [{ i: best.i, p: best.p }];
+      this.pos = best.i;
+      return false;
+    }
+    this.states = next;
+    let mx = 0;
+    for (const s of this.states) if (s.i > mx) mx = s.i;
+    this.pos = mx;
+    return true;
+  }
+  /* display segments: [{ch, state:'done'|'cur'|'todo'}] */
+  segments(){
+    const out = [];
+    const push = (str, state) => { for (const ch of Array.from(str)) out.push({ ch, state }); };
+    const pos = this.pos;
+    for (let i = 0; i < pos && i < this.units.length; i++){
+      push(this.typed[i] != null ? this.typed[i] : this.units[i].canon, 'done');
+    }
+    if (pos < this.units.length){
+      const u = this.units[pos];
+      let p = '';
+      for (const st of this.states) if (st.i === pos && st.p.length > p.length) p = st.p;
+      if (p){
+        const fits = u.roma.filter(c => c.startsWith(p)).sort((a, b) => a.length - b.length);
+        const cand = fits.length ? fits[0] : u.canon;
+        push(cand.slice(0, p.length), 'done');
+        push(cand.slice(p.length), 'todo');
+      } else {
+        push(u.canon, 'todo');
+      }
+    }
+    for (let i = pos + 1; i < this.units.length; i++) push(this.units[i].canon, 'todo');
+    const ci = out.findIndex(x => x.state === 'todo');
+    if (ci >= 0) out[ci].state = 'cur';
+    return out;
+  }
+  get done(){ return this.states.some(s => s.i >= this.units.length); }
+  get progress(){
+    if (this.done) return 1;
+    const segs = this.segments();
+    if (!segs.length) return 1;
+    let d = 0;
+    for (const s of segs) if (s.state === 'done') d++;
+    return d / segs.length;
+  }
+  typedChars(){
+    if (this.done){
+      let n = 0;
+      for (const t of this.typed) if (t) n += t.length;
+      return n;
+    }
+    let n = 0;
+    for (let i = 0; i < this.pos; i++) n += (this.typed[i] || this.units[i].canon).length;
+    let p = '';
+    for (const st of this.states) if (st.i === this.pos && st.p.length > p.length) p = st.p;
+    return n + p.length;
+  }
+}
+/* code matcher: straight prefix matching, case-insensitive */
+class CodeMatcher {
+  constructor(text){
+    this.target = Array.from(text).map(normKey);
+    this.len = this.target.length;
+    this.pos = 0;
+  }
+  feed(ch){
+    if (this.pos >= this.len) return true;
+    if (this.target[this.pos] === normKey(ch)){ this.pos++; return true; }
+    return false;
+  }
+  get done(){ return this.pos >= this.len; }
+  get progress(){ return this.len ? this.pos / this.len : 1; }
+  typedChars(){ return this.pos; }
+}
+
+/* ---------- prompt data ---------- */
+const WORDS = [
+  { d:'変数', k:'へんすう' }, { d:'関数', k:'かんすう' }, { d:'リスト', k:'りすと' },
+  { d:'辞書', k:'じしょ' }, { d:'結果', k:'けっか' }, { d:'削除', k:'さくじょ' },
+  { d:'確認', k:'かくにん' }, { d:'実行', k:'じっこう' }, { d:'設定', k:'せってい' },
+  { d:'計算', k:'けいさん' }, { d:'導入', k:'どうにゅう' }, { d:'保存', k:'ほぞん' },
+  { d:'読み込み', k:'よみこみ' }, { d:'書き出し', k:'かきだし' }, { d:'判定', k:'はんてい' },
+  { d:'コード', k:'こーど' }, { d:'テスト', k:'てすと' }, { d:'スクリプト', k:'すくりぷと' },
+  { d:'ライブラリ', k:'らいぶらり' }, { d:'キーボード', k:'きーぼーど' },
+  { d:'エラー', k:'えらー' }, { d:'デバッグ', k:'でばっぐ' }, { d:'コンソール', k:'こんそーる' },
+  { d:'メモリー', k:'めもりー' }
+];
+const SENT_NORMAL = [
+  { d:'プログラムを実行する', k:'ぷろぐらむを じっこう する' },
+  { d:'エラーを修正する', k:'えらーを しゅうせい する' },
+  { d:'コードを読みながら直す', k:'こーどを よみながら なおす' },
+  { d:'テストをかけて確認する', k:'てすとを かけて かくにん する' },
+  { d:'データを保存する', k:'でーたを ほぞん する' },
+  { d:'バグを見つけて直そう', k:'ばぐを みつけて なおそう' },
+  { d:'キーの場所を覚えよう', k:'きーの ばしょを おぼえよう' },
+  { d:'間違えても気にしない', k:'まちがえても きに しない' },
+  { d:'ゆっくりでいいから正確に', k:'ゆっくりで いいから せいかくに' },
+  { d:'毎日練習を続けよう', k:'まいにち れんしゅうを つづけよう' }
+];
+const SENT_ADV = [
+  { d:'新規のプロジェクトを作成しました', k:'しんきの ぷろじぇくとを さくせい しました' },
+  { d:'コンパイルエラーが発生した場合はログを確認してください', k:'こんぱいるえらーが はっせいした ばあいは ろぐを かくにん して ください' },
+  { d:'バージョン管理システムから最新のコードを取り込みます', k:'ばーじょんかんりしすてむから さいしんの こーどを とりこみます' },
+  { d:'自動テストが全部通ったときの楽しさはやみつきになります', k:'じどうてすとが ぜんぶ とおったときの たのしさは やみつきに なります' },
+  { d:'コメントを丁寧に書くことは自分へのプレゼントです', k:'こめんとを ていねいに かくことは じぶんへの ぷれぜんと です' },
+  { d:'デバッグの時間は本当の成長の時間です', k:'でばっぐの じかんは ほんとうの せいちょうの じかん です' },
+  { d:'メモリーリークを見つけたときは落ち着いて計測しよう', k:'めもりーりーくを みつけたときは おちついて けいそく しよう' },
+  { d:'計画的に休憩を挟むと集中力が持つ', k:'けいかくてきに きゅうけいを はさむと しゅうちゅうりょくが もつ' },
+  { d:'読みやすいコードは未来の自分への手紙である', k:'よみやすい こーどは みらいの じぶんへの てがみ である' },
+  { d:'次のリリースまであと十五分きりがありません', k:'つぎの りりーすまで あと じゅうごふん きりが ありません' },
+  { d:'新人エンジニアは間違えたところを自慢できる', k:'しんじんえんじにあは まちがえた ところを じまん できる' },
+  { d:'ファイルを自動で保存する処理を追加しました', k:'ふぁいるを じどうで ほぞん する しょりを ついか しました' }
+];
+const ADV_CODE = [
+  'print("hello, world")',
+  'for i in range(10):',
+  'import this'
+];
+const SENT_EXT = [
+  { d:'関数型プログラミングはバグの原因になりやすい', k:'かんすうがた ぷろぐらみんぐは ばぐの げんいんに なりやすい' },
+  { d:'二分探索は探索対象を半分に減らしていく', k:'にぶんたんさくは たんさく たいしょうを はんぶんに へらして いく' },
+  { d:'理解しにくいコードほど開発者を苦しめる', k:'りかい しにくい こーどほど かいはつしゃを くるしめる' },
+  { d:'ブラックボックステストでは内部構造を知らない', k:'ぶらっくぼっくす てすとでは ないぶ こうぞうを しらない' },
+  { d:'再帰処理を読みこなせばなんでも作れる気がする', k:'さいき しょりを よみこなせば なんでも つくれる きが する' },
+  { d:'ネットワーク境界を越えるデータ量には限界がある', k:'ねっとわーく きょうかいを こえる でーたりょうには げんかいが ある' },
+  { d:'一日中デバッグして得た経験は無駄にならない', k:'いちにちじゅう でばっぐして えた けいけんは むだに ならない' },
+  { d:'変数名は短くコメントは長く', k:'へんすうめいは みじかく こめんとは ながく' },
+  { d:'障害報告書を書くより先に原因を切り分けよう', k:'しょうがい ほうこくしょを かくより さきに げんいんを きりわけよう' }
+];
+const EXT_CODE = [
+  'print("Hello, World!")',
+  'for i in range(10):',
+  'if x > 0 and y < 5:',
+  'import numpy as np',
+  'x = [i**2 for i in range(20)]',
+  'print(f"total = {sum(nums)}")',
+  'while True:',
+  'try: data = json.loads(text)',
+  'except KeyError as e:',
+  'return sorted(items, reverse=True)',
+  'self.score += len(words)',
+  'assert result == expected, "mismatch"',
+  'with open("log.txt", "a") as f:',
+  'lambda x, y: x * y + 1',
+  'class FastReader(threading.Thread):',
+  'print("\\n".join(lines))',
+  'd = defaultdict(list)',
+  'yield from itertools.chain(a, b)',
+  'sys.setrecursionlimit(10**6)',
+  'print("{:>10.2f}".format(v))'
+];
+/* 超激ムズ: Python コードだけのコース（記号・括弧・アンダースコア多め） */
+const INSANE_CODE = [
+  'def fib(n): return n if n < 2 else fib(n-1) + fib(n-2)',
+  'd = {k: v for k, v in zip(keys, values) if v is not None}',
+  'print(f"{name:>10} = {value:.2f}")',
+  'return [x ** 2 for x in nums if x % 2 == 0]',
+  'with open(path, "r", encoding="utf-8") as f:',
+  'assert isinstance(data, dict), "data must be a dict"',
+  'lambda xs: sorted(xs, key=lambda x: (x[1], -x[0]))',
+  'for i, (a, b) in enumerate(zip(arr, arr[1:])):',
+  'except (KeyError, IndexError) as e: return []',
+  'class Node: __slots__ = ("val", "next")',
+  'heapq.heappush(pq, (dist[v], v))',
+  'if __name__ == "__main__": main()',
+  'sys.stdout.write("\\n".join(map(str, ans)))',
+  're.sub(r"\\d+", lambda m: f"[{m.group()}]", text)',
+  'return functools.reduce(operator.mul, range(1, n + 1), 1)',
+  'dp[i][j] = min(dp[i-1][j], dp[i][j-1]) + grid[i][j]',
+  'yield from (x for x in gen() if x % 3 != 0)',
+  'async def fetch(url): return await session.get(url)',
+  'logging.basicConfig(level=logging.DEBUG, format="%(message)s")',
+  'parser.add_argument("-n", "--count", type=int, default=10)'
+];
+/* 単語・文章のローマ字はスペースなしで表示する */
+[WORDS, SENT_NORMAL, SENT_ADV, SENT_EXT].forEach(list => list.forEach(it => { it.k = it.k.replace(/[ 　]+/g, ''); }));
+
+const COURSES = {
+  normal:  { note:'普通 ・ 標準ビルド',   time:130 },
+  hard:    { note:'上級 ・ 実装フェーズ', time:150 },
+  extreme: { note:'激ムズ ・ 本番デプロイ', time:180 },
+  insane:  { note:'超激ムズ ・ コードのみ', time:200 }
+};
+function shuffle(arr){
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--){
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+function buildPrompts(course){
+  if (course === 'normal'){
+    return [...shuffle(WORDS).slice(0, 12), ...shuffle(SENT_NORMAL).slice(0, 8)];
+  }
+  if (course === 'hard'){
+    return shuffle([...shuffle(SENT_ADV).slice(0, 8), ...ADV_CODE.map(c => ({ code: c }))]);
+  }
+  if (course === 'insane'){
+    /* コードだけ: 日本語の文章は出さない */
+    return shuffle(INSANE_CODE).slice(0, 8).map(c => ({ code: c }));
+  }
+  return shuffle([...shuffle(SENT_EXT).slice(0, 5), ...shuffle(EXT_CODE).slice(0, 6).map(c => ({ code: c }))]);
+}
+
+/* ---------- sound (WebAudio) ---------- */
+const SFX = {
+  ctx: null, on: true,
+  init(){
+    if (!this.ctx){
+      try { this.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch(e){ this.ctx = null; }
+    }
+    if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+  },
+  tone(freq, dur, type, gain, when){
+    if (!this.on || !this.ctx) return;
+    const t0 = this.ctx.currentTime + (when || 0);
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    o.type = type; o.frequency.value = freq;
+    g.gain.setValueAtTime(gain, t0);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(g); g.connect(this.ctx.destination);
+    o.start(t0); o.stop(t0 + dur + 0.02);
+  },
+  key(){ this.tone(660 + Math.random() * 260, 0.04, 'square', 0.022); },
+  miss(){ this.tone(150, 0.16, 'sawtooth', 0.055); this.tone(110, 0.2, 'sawtooth', 0.035, 0.05); },
+  okPrompt(){ this.tone(523, 0.08, 'square', 0.028); this.tone(784, 0.1, 'square', 0.028, 0.07); },
+  clear(){ [523, 659, 784, 1047].forEach((f, i) => this.tone(f, 0.14, 'square', 0.038, i * 0.09)); },
+  over(){ [392, 311, 262, 196].forEach((f, i) => this.tone(f, 0.18, 'sawtooth', 0.048, i * 0.12)); }
+};
+
+/* ---------- tiny helpers ---------- */
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const pad = n => String(n).padStart(2, '0');
+
+const els = {
+  fname: $('fname'), topHint: $('top-hint'), sound: $('mute-btn'), editor: $('editor'), minimap: $('minimap'),
+  scrTitle: $('screen-title'), scrGame: $('screen-game'), scrResult: $('screen-result'),
+  pause: $('pause-overlay'),
+  gModeNote: $('g-mode-note'), gModeStr: $('g-mode-str'), gFlagsStr: $('g-flags-str'),
+  timeNum: $('time-num'), timeFill: $('time-fill'), timeRest: $('time-rest'),
+  progNum: $('prog-num'), progFill: $('prog-fill'), progRest: $('prog-rest'), progPct: $('prog-pct'),
+  stKeys: $('st-keys'), stMiss: $('st-miss'), stAcc: $('st-acc'), stSpeed: $('st-speed'),
+  liQlabel: $('li-qlabel'), qLabel: $('q-label'), jaText: $('ja-text'), promptLine: $('prompt-line'), promptTx: $('prompt-tx'), missPop: $('miss-pop'),
+  log: [$('log-1'), $('log-2'), $('log-3')],
+  resultOl: $('code-result'),
+  rMode: $('r-mode'), rModeNote: $('r-mode-note'), rCleared: $('r-cleared'), rPct: $('r-pct'), rTime: $('r-time'),
+  rLimit: $('r-limit'), rKeys: $('r-keys'), rKeysNote: $('r-keys-note'), rAcc: $('r-acc'), rSpeed: $('r-speed'),
+  rExit: $('r-exit'), rExitNote: $('r-exit-note'), rRank: $('r-rank'), rRankNote: $('r-rank-note'), rComment: $('r-comment'),
+  gradeRank: $('g-rank'), gradeMsg: $('g-msg'),
+  btnRetry: $('btn-retry'), btnBack: $('btn-back'), btnResume: $('btn-resume'), btnXpost: $('btn-xpost'),
+  sbMode: $('sb-mode'), sbLnCol: $('sb-lncol'), sbState: $('sb-state'), sbStateTxt: $('sb-state-txt'),
+  tSound: $('t-sound'), tFlags: $('t-flags')
+};
+
+/* ---------- python tokenizer (display only) ---------- */
+const PY_KW = /^(def|return|if|elif|else|for|while|in|import|as|from|class|try|except|finally|with|lambda|yield|assert|and|or|not|is|pass|break|continue|global|True|False|None|self)$/;
+const PY_BI = /^(print|range|len|sum|sorted|open|format|list|dict|set|int|str|float|type|enumerate|zip|map|filter|input|max|min|abs|round|super|isinstance)$/;
+function tokenizePython(line){
+  const re = /("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|(#.*$)|(\b\d+(?:\.\d+)?\b)|(\b[A-Za-z_][A-Za-z0-9_]*\b)|([+\-*\/=<>!%&|^~]+)|(.)/g;
+  const out = [];
+  let m;
+  while ((m = re.exec(line)) !== null){
+    if (m[1]) out.push({ t: m[1], c: 'st' });
+    else if (m[2]) out.push({ t: m[2], c: 'cm' });
+    else if (m[3]) out.push({ t: m[3], c: 'nu' });
+    else if (m[4]){
+      if (PY_KW.test(m[4])) out.push({ t: m[4], c: 'kw' });
+      else if (PY_BI.test(m[4])) out.push({ t: m[4], c: 'fn' });
+      else out.push({ t: m[4], c: '' });
+    }
+    else if (m[5]) out.push({ t: m[5], c: 'op' });
+    else out.push({ t: m[6], c: '' });
+  }
+  return out;
+}
+
+/* ---------- state ---------- */
+const flags = { slow: false, nomiss: false };
+const G = {
+  playing: false, paused: false, locked: false,
+  course: 'normal', slow: false, perfect: false,
+  prompts: [], idx: 0, matcher: null, prompt: null,
+  limit: 0, timeLeft: 0, elapsed: 0, lastTs: 0,
+  totalKeys: 0, okKeys: 0, missKeys: 0,
+  resultReason: null, raf: 0, promptStart: 0, log: [], session: 0, promptLen: 0
+};
+
+/* ---------- UI helpers ---------- */
+function setState(kind, txt){
+  els.sbState.className = 'seg st-' + kind;
+  els.sbStateTxt.textContent = txt || kind;
+}
+function flagList(){
+  const a = [];
+  if (flags.slow) a.push('--slow');
+  if (flags.nomiss) a.push('--no-miss');
+  return a;
+}
+function flagsCodeHtml(){
+  const a = flagList();
+  if (!a.length) return '<span class="op">[]</span>';
+  return '<span class="op">[</span>' + a.map(f => '<span class="st">"' + f + '"</span>').join('<span class="op">, </span>') + '<span class="op">]</span>';
+}
+function syncTitleCode(){
+  els.tFlags.innerHTML = flagsCodeHtml();
+  els.tSound.innerHTML = '<span class="kw">' + (SFX.on ? 'True' : 'False') + '</span>';
+  els.sound.innerHTML = '♪ sound=<span class="kw">' + (SFX.on ? 'True' : 'False') + '</span>';
+}
+function syncFlagBtns(){
+  document.querySelectorAll('.flag').forEach(b => {
+    const on = !!flags[b.dataset.flag];
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-checked', on ? 'true' : 'false');
+    b.querySelector('.box').textContent = on ? '[x]' : '[ ]';
+    b.querySelector('.state').textContent = on ? 'ON' : 'OFF';
+  });
+}
+function buildMinimap(){
+  if (!els.minimap) return;
+  const scr = [els.scrTitle, els.scrGame, els.scrResult].find(s => !s.classList.contains('hidden'));
+  if (!scr) return;
+  els.minimap.innerHTML = '';
+  scr.querySelectorAll('.code > li').forEach(li => {
+    const t = (li.textContent || '').replace(/\s+/g, ' ').trim();
+    const bar = document.createElement('i');
+    let w = 0;
+    if (li.classList.contains('art-line')){ w = 92; bar.className = 'art'; }
+    else if (li.classList.contains('prompt-line')){ w = Math.min(96, Math.max(34, t.length * 1.4)); bar.className = 'hi'; }
+    else if (li.classList.contains('act')){ w = Math.min(90, Math.max(28, t.length * 0.9)); }
+    else if (!t){ w = 0; bar.className = 'blank'; }
+    else { w = Math.min(94, 8 + t.length * 0.95); }
+    bar.style.width = w + '%';
+    els.minimap.appendChild(bar);
+  });
+}
+function showScreen(name){
+  els.scrTitle.classList.toggle('hidden', name !== 'title');
+  els.scrGame.classList.toggle('hidden', name !== 'game');
+  els.scrResult.classList.toggle('hidden', name !== 'result');
+  els.fname.textContent = name === 'game' ? 'session.py' : name === 'result' ? 'result.txt' : 'main.py';
+  els.topHint.textContent = name === 'title' ? '↑↓ えらぶ ・ Enter で実行'
+    : name === 'game' ? 'Esc: 一時停止' : 'Enter: もう一度 ・ Esc: 難易度選択';
+  els.editor.scrollTop = 0;
+  buildMinimap();
+}
+
+/* ---------- bars ---------- */
+function setBar(fillEl, restEl, ratio, cols){
+  const n = Math.max(0, Math.min(cols, Math.round(ratio * cols)));
+  fillEl.textContent = '█'.repeat(n);
+  restEl.textContent = '░'.repeat(cols - n);
+}
+
+/* ---------- game flow ---------- */
+function startGame(course){
+  G.session++;
+  G.course = course;
+  G.slow = flags.slow;
+  G.perfect = flags.nomiss;
+  const cfg = COURSES[course];
+  G.prompts = buildPrompts(course);
+  G.idx = 0;
+  G.limit = cfg.time * 1000 * (G.slow ? 2.5 : 1);
+  G.timeLeft = G.limit;
+  G.elapsed = 0;
+  G.totalKeys = 0; G.okKeys = 0; G.missKeys = 0;
+  G.playing = true; G.paused = false; G.locked = false; G.resultReason = null;
+  G.log = [];
+  document.querySelectorAll('#code-game .written').forEach(el => el.remove());
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+
+  els.gModeNote.textContent = cfg.note + (G.slow ? ' ・ のんびり' : '') + (G.perfect ? ' ・ ノーミス' : '');
+  els.gModeStr.textContent = '"' + course + '"';
+  els.gFlagsStr.innerHTML = flagsCodeHtml();
+  els.sbMode.textContent = 'mode="' + course + '"' + (flagList().length ? ' ' + flagList().join(' ') : '');
+  els.pause.classList.add('hidden');
+  els.scrGame.classList.remove('paused-hide');
+  setState('running', 'running');
+
+  if (G.raf) cancelAnimationFrame(G.raf);
+  showScreen('game');
+  loadPrompt();
+  renderLog();
+  renderTimer();
+  G.lastTs = performance.now();
+  G.raf = requestAnimationFrame(tick);
+}
+
+/* 長いコードは 1 行に収まるよう文字サイズを自動で下げる */
+function fitCodePrompt(code){
+  const el = els.promptLine;
+  const base = Math.max(16, Math.min(26, window.innerWidth * 0.02)); /* = clamp(16px,2.0vw,26px) */
+  let fs = base;
+  el.style.setProperty('--fs', fs.toFixed(1) + 'px');
+  if (!el.clientWidth) return;                 /* 画面が隠れているときは標準サイズのまま */
+  for (let i = 0; i < 40; i++){
+    const h = els.promptTx.getBoundingClientRect().height;
+    if (h <= fs * 1.32 * 1.45 || fs <= 9.5) break; /* 1 行に収まった */
+    fs -= 0.5;
+    el.style.setProperty('--fs', fs.toFixed(1) + 'px');
+  }
+}
+
+function loadPrompt(){
+  const p = G.prompts[G.idx];
+  G.prompt = p;
+  G.promptStart = performance.now();
+  els.promptLine.classList.remove('hit', 'miss', 'is-code', 'fs2', 'fs3', 'fs4');
+  els.promptLine.style.removeProperty('--fs');
+  if (p.code){
+    G.matcher = new CodeMatcher(p.code);
+    G.canon = p.code;
+    els.qLabel.innerHTML = '<span class="cm">#</span> Q' + pad(G.idx + 1) + ' / ' + pad(G.prompts.length) + ' <span class="cm">—</span> <span class="note">コード</span>';
+    const bsHint = p.code.indexOf('\\') >= 0 ? '（＼ は ¥ キーでも OK）' : '';
+    els.jaText.innerHTML = '<span class="cm">#</span> <span class="note">表示されたコードを、そのまま入力' + bsHint + '</span>';
+    els.promptLine.classList.add('is-code');
+    fitCodePrompt(p.code);
+  } else {
+    G.matcher = new KanaMatcher(p.k);
+    G.canon = G.matcher.units.map(u => u.canon).join('');
+    els.qLabel.innerHTML = '<span class="cm">#</span> Q' + pad(G.idx + 1) + ' / ' + pad(G.prompts.length) + ' <span class="cm">—</span> <span class="note">ことば</span>';
+    els.jaText.innerHTML = '<span class="cm">#</span> <span class="note">' + esc(p.d) + '</span>';
+    G.promptLen = G.matcher.units.reduce((n, u) => n + u.canon.length, 0);
+    if (G.promptLen > 44) els.promptLine.classList.add('fs4');
+    else if (G.promptLen > 30) els.promptLine.classList.add('fs3');
+    else if (G.promptLen > 16) els.promptLine.classList.add('fs2');
+  }
+  renderPrompt();
+  updateStats();
+  updateProgress();
+  buildMinimap();
+  ensurePromptVisible();
+}
+
+/* 打ち終わった行を「書いたコード」として上に積み上げる */
+function commitWritten(){
+  const p = G.prompt;
+  if (!p) return;
+  const li = document.createElement('li');
+  li.className = 'written';
+  let html = '';
+  if (p.code){
+    for (const tk of tokenizePython(p.code)){
+      html += tk.c ? '<span class="' + tk.c + '">' + esc(tk.t) + '</span>' : esc(tk.t);
+    }
+  } else {
+    html = '<span class="q">"</span><span class="st">' + esc(G.canon || '') + '</span><span class="q">"</span><span class="cm">  # ' + esc(p.d) + '</span>';
+  }
+  li.innerHTML = '<span class="tx">' + html + '</span>';
+  if (els.liQlabel && els.liQlabel.parentNode){
+    els.liQlabel.parentNode.insertBefore(li, els.liQlabel);
+  }
+}
+
+/* 今の問題が画面の外に行かないようにスクロールを合わせる */
+function ensurePromptVisible(){
+  const er = els.editor;
+  if (!er || !els.promptLine) return;
+  const pr = els.promptLine.getBoundingClientRect();
+  const erRect = er.getBoundingClientRect();
+  const pad = 120;
+  if (pr.bottom + pad > erRect.bottom){
+    er.scrollTop += (pr.bottom + pad - erRect.bottom);
+  }
+}
+
+function renderPrompt(){
+  const p = G.prompt, m = G.matcher;
+  if (p.code){
+    const chars = Array.from(p.code);
+    const toks = tokenizePython(p.code);
+    const cls = new Array(chars.length).fill('');
+    let ci = 0;
+    for (const tk of toks){
+      const n = Array.from(tk.t).length;
+      for (let j = 0; j < n && ci < chars.length; j++){ cls[ci] = tk.c; ci++; }
+    }
+    let html = '';
+    chars.forEach((ch, i) => {
+      let state = '';
+      if (i < m.pos) state = 't-done';
+      else if (i === m.pos) state = 't-cur';
+      html += '<span class="ch ' + cls[i] + ' ' + state + '">' + esc(ch) + '</span>';
+    });
+    els.promptTx.innerHTML = html;
+  } else {
+    const segs = m.segments();
+    let html = '<span class="q">"</span><span class="rj">';
+    for (const s of segs){
+      html += '<span class="t-' + s.state + '">' + esc(s.ch) + '</span>';
+    }
+    html += '</span><span class="q">"</span>';
+    els.promptTx.innerHTML = html;
+  }
+  els.sbLnCol.textContent = 'Ln 12, Col ' + (m.typedChars() + 1);
+}
+
+function renderLog(){
+  const items = G.log.slice(-3).map(x => x);
+  if (!items.some(x => x.k === 'cmd')){
+    /* keep the invocation line on top until 3 results exist */
+  }
+  const lines = [];
+  for (let i = 0; i < 3; i++){
+    const it = items[i];
+    const el = els.log[i];
+    if (!it){ el.innerHTML = '&#8203;'; continue; }
+    if (it.k === 'cmd'){
+      el.innerHTML = '<span class="op">$</span> python3 session.py';
+    } else {
+      let label = String(it.label || '');
+      if (label.length > 22) label = label.slice(0, 21) + '…';
+      el.innerHTML = '<span class="cm">[ ' + pad(it.n) + '/' + pad(it.total) + ' ]</span> <span class="nu">✓</span> <span class="tag">' + esc(label) + '</span> <span class="cm">' + it.t.toFixed(2) + 's</span>';
+    }
+  }
+}
+
+function updateProgress(){
+  const total = G.prompts.length || 1;
+  const partial = (!G.locked && G.matcher) ? G.matcher.progress : 0;
+  const overall = Math.min((G.idx + partial) / total, 1);
+  setBar(els.progFill, els.progRest, overall, 18);
+  els.progNum.textContent = pad(G.idx) + ' / ' + pad(total);
+  els.progPct.textContent = Math.round(overall * 100) + '%';
+}
+
+function updateStats(){
+  els.stKeys.textContent = G.totalKeys;
+  els.stMiss.textContent = G.missKeys;
+  const acc = G.totalKeys ? Math.round(G.okKeys / G.totalKeys * 1000) / 10 : 100;
+  els.stAcc.textContent = acc + '%';
+  const secs = G.elapsed / 1000;
+  els.stSpeed.textContent = secs > 0.5 ? (G.okKeys / secs).toFixed(1) : '--';
+}
+
+function tick(ts){
+  if (!G.playing) return;
+  const dt = ts - G.lastTs;
+  G.lastTs = ts;
+  if (!G.paused){
+    G.elapsed += dt;
+    G.timeLeft -= dt;
+    if (G.timeLeft <= 0){
+      G.timeLeft = 0;
+      renderTimer();
+      finish('timeout');
+      return;
+    }
+    renderTimer();
+  }
+  G.raf = requestAnimationFrame(tick);
+}
+
+function renderTimer(){
+  const s = Math.max(G.timeLeft / 1000, 0);
+  els.timeNum.textContent = s.toFixed(1);
+  const ratio = G.timeLeft / G.limit;
+  setBar(els.timeFill, els.timeRest, ratio, 22);
+  const low = ratio < 0.2;
+  els.timeNum.classList.toggle('low', low);
+  els.timeFill.classList.toggle('low', low);
+}
+
+function handleChar(ch){
+  if (!G.playing || G.paused || G.locked) return;
+  G.totalKeys++;
+  const ok = G.matcher.feed(ch);
+  if (ok){
+    G.okKeys++;
+    SFX.key();
+    els.promptLine.classList.remove('miss');
+    if (G.matcher.done){
+      const t = (performance.now() - G.promptStart) / 1000;
+      G.locked = true;
+      els.promptLine.classList.remove('miss');
+      els.promptLine.classList.add('hit');
+      SFX.okPrompt();
+      renderPrompt();
+      commitWritten();
+      G.idx++;
+      G.log.push({ k: 'ok', n: G.idx, total: G.prompts.length, label: G.prompt.d || G.prompt.code || '', t });
+      renderLog();
+      updateProgress();
+      updateStats();
+      if (G.idx >= G.prompts.length){ finish('clear'); return; }
+      const ses = G.session, at = G.idx;
+      setTimeout(() => {
+        if (G.playing && G.session === ses && G.idx === at && !G.paused){
+          G.locked = false;
+          loadPrompt();
+        } else if (G.playing && G.session === ses && G.idx === at && G.paused){
+          /* resume will flush the pending prompt */
+          G.locked = false;
+        }
+      }, 230);
+      return;
+    }
+    renderPrompt();
+  } else {
+    G.missKeys++;
+    SFX.miss();
+    els.promptLine.classList.remove('miss', 'hit');
+    void els.promptLine.offsetWidth;
+    els.promptLine.classList.add('miss');
+    els.missPop.classList.remove('show');
+    void els.missPop.offsetWidth;
+    els.missPop.classList.add('show');
+    if (G.perfect){ finish('nomiss'); return; }
+  }
+  updateProgress();
+  updateStats();
+}
+
+/* ---------- result ---------- */
+function calcRank(reason, pct, speed){
+  if (reason === 'nomiss') return 'F';
+  if (reason === 'clear'){
+    if (speed >= 5.5) return 'S';
+    if (speed >= 4.5) return 'A';
+    if (speed >= 3.5) return 'B';
+    if (speed >= 2.5) return 'C';
+    return 'D';
+  }
+  return pct >= 80 ? 'D' : 'E';
+}
+const COMMENTS = {
+  S:'神プレイヤーを検出。このコードはリファクタ不要です。',
+  A:'クリーンなコード！レビュー指摘ゼロで、そのままマージしました。',
+  B:'動作確認 OK。あと少しでシニアエンジニアになれます。',
+  C:'ちゃんと動いてます。まずは正確さ、速度はそのあとで OK。',
+  D:'一応動いたけど…技術的負債として記録しておきました。',
+  E:'タイムアウト。タスクをもう少し小さく分割しましょう。',
+  F:'1 ミスでセグメンテーション違反。ノーミスビルドの再挑戦を待っています。'
+};
+const RANK_MSG = { S:'完璧なビルド', A:'高品質', B:'良好', C:'まあまあ', D:'要改善', E:'失敗', F:'異常終了' };
+
+function finish(reason){
+  G.playing = false;
+  G.locked = false;
+  G.resultReason = reason;
+  if (reason === 'clear') SFX.clear(); else SFX.over();
+
+  const total = G.prompts.length;
+  const pct = reason === 'clear' ? 100
+    : Math.round(Math.min((G.idx + (G.matcher ? G.matcher.progress : 0)) / total, 1) * 100);
+  const secs = Math.max(G.elapsed / 1000, 0.1);
+  const speed = G.okKeys / secs;
+  const acc = G.totalKeys ? G.okKeys / G.totalKeys * 100 : 100;
+  const rank = calcRank(reason, pct, speed);
+  const cfg = COURSES[G.course];
+  const exitOk = reason === 'clear';
+
+  els.rMode.textContent = '"' + G.course + '"';
+  els.rModeNote.textContent = cfg.note + (G.slow ? ' ・ のんびり' : '') + (G.perfect ? ' ・ ノーミス' : '');
+  els.rCleared.textContent = (reason === 'clear' ? pad(total) : pad(G.idx)) + ' / ' + pad(total);
+  els.rPct.textContent = pct + '%';
+  els.rTime.textContent = secs.toFixed(1) + 's';
+  els.rLimit.textContent = '制限 ' + Math.round(G.limit / 1000) + 's';
+  els.rKeys.textContent = G.totalKeys;
+  els.rKeysNote.textContent = 'ok ' + G.okKeys + ' ・ miss ' + G.missKeys;
+  els.rAcc.textContent = acc.toFixed(1) + '%';
+  els.rSpeed.textContent = speed.toFixed(2);
+  els.rExit.textContent = reason === 'clear' ? '0' : reason === 'timeout' ? '124' : '1';
+  els.rExit.className = 'nu ' + (exitOk ? 'okv' : 'badv');
+  els.rExitNote.textContent = reason === 'clear' ? 'ビルド成功' : reason === 'timeout' ? 'タイムアウト' : 'ノーミス違反 — 異常終了';
+  els.rRank.textContent = '"' + rank + '"';
+  els.rRankNote.textContent = RANK_MSG[rank];
+  els.rComment.textContent = COMMENTS[rank];
+  els.gradeRank.textContent = rank;
+  els.gradeRank.className = 'g-rank g-' + rank;
+  els.gradeMsg.textContent = RANK_MSG[rank];
+
+  /* remember this run for the X share button */
+  G.lastResult = {
+    rank: rank,
+    course: G.course,
+    cleared: els.rCleared.textContent.replace(/\s+/g, ''),
+    time: els.rTime.textContent,
+    acc: els.rAcc.textContent,
+    speed: els.rSpeed.textContent
+  };
+
+  els.resultOl.classList.remove('instant');
+  [...els.resultOl.children].forEach((li, i) => li.style.setProperty('--k', i));
+  els.pause.classList.add('hidden');
+  els.scrGame.classList.remove('paused-hide');
+  showScreen('result');
+  els.sbMode.textContent = 'exit ' + els.rExit.textContent;
+  setState('done', exitOk ? 'exit 0' : 'exit ' + els.rExit.textContent);
+}
+
+/* ---------- share the result on X ---------- */
+function shareText(){
+  const r = G.lastResult;
+  if (!r) return '';
+  return [
+    'CODE-DASH — コードを打って走らせるタイピングゲーム',
+    '',
+    'RANK "' + r.rank + '" / mode "' + r.course + '"',
+    'cleared ' + r.cleared + ' · time ' + r.time + ' · acc ' + r.acc + ' · ' + r.speed + ' r/s'
+  ].join('\n');
+}
+function shareOnX(){
+  const text = shareText();
+  if (!text) return;
+  const p = new URLSearchParams();
+  p.set('text', text);
+  p.set('hashtags', 'CODE_DASH');
+  if (/^https?:$/.test(location.protocol)) p.set('url', location.href.split('#')[0]);
+  window.open('https://x.com/intent/tweet?' + p.toString(), '_blank', 'noopener,noreferrer');
+}
+
+function retryGame(){
+  if (els.scrResult.classList.contains('hidden')) return;
+  startGame(G.course);
+}
+function goTitle(){
+  els.pause.classList.add('hidden');
+  els.scrGame.classList.remove('paused-hide');
+  showScreen('title');
+  els.sbMode.textContent = 'mode: —';
+  els.sbLnCol.textContent = 'Ln 1, Col 1';
+  setState('ready', 'ready');
+}
+
+/* ---------- pause ---------- */
+function togglePause(){
+  if (!G.playing) return;
+  G.paused = !G.paused;
+  if (G.paused){
+    els.pause.classList.remove('hidden');
+    els.scrGame.classList.add('paused-hide');
+    setState('paused', 'paused');
+  } else {
+    els.pause.classList.add('hidden');
+    els.scrGame.classList.remove('paused-hide');
+    setState('running', 'running');
+    G.lastTs = performance.now();
+    /* if a prompt completed while paused, show the next one now */
+    if (G.playing && !G.locked && G.matcher && G.matcher.done && G.idx < G.prompts.length){
+      loadPrompt();
+    }
+  }
+}
+
+/* ---------- events ---------- */
+document.addEventListener('keydown', e => {
+  if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (G.playing){
+    if (e.key === 'Escape'){ e.preventDefault(); togglePause(); return; }
+    if (G.paused) return;
+    if (e.key === ' ' || e.key.length === 1){
+      e.preventDefault();
+      if (e.repeat) return;
+      SFX.init();
+      handleChar(e.key);
+    }
+    return;
+  }
+  if (!els.scrTitle.classList.contains('hidden')){
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp'){
+      e.preventDefault();
+      moveFocus(e.key === 'ArrowDown' ? 1 : -1);
+    }
+  } else if (!els.scrResult.classList.contains('hidden')){
+    const onBtn = e.target && e.target.closest && e.target.closest('button');
+    if (e.key === 'Enter' && !onBtn){ e.preventDefault(); retryGame(); }
+    else if (e.key === 'Escape'){ e.preventDefault(); goTitle(); }
+  }
+});
+function moveFocus(dir){
+  const btns = [...els.scrTitle.querySelectorAll('.run, .flag')];
+  if (!btns.length) return;
+  let i = btns.indexOf(document.activeElement);
+  if (i === -1) i = dir > 0 ? -1 : 0;
+  i = (i + dir + btns.length) % btns.length;
+  btns[i].focus();
+}
+window.addEventListener('blur', () => { if (G.playing && !G.paused) togglePause(); });
+window.addEventListener('resize', () => {
+  if (G.prompt && G.prompt.code && !els.scrGame.classList.contains('hidden')) fitCodePrompt(G.prompt.code);
+});
+
+document.querySelectorAll('.course-card, .run[data-course]').forEach(btn => {
+  btn.addEventListener('click', () => { SFX.init(); SFX.okPrompt(); startGame(btn.dataset.course); });
+});
+document.querySelectorAll('.flag').forEach(btn => {
+  btn.addEventListener('click', () => {
+    SFX.init(); SFX.key();
+    flags[btn.dataset.flag] = !flags[btn.dataset.flag];
+    syncFlagBtns();
+    syncTitleCode();
+  });
+});
+els.btnBack.addEventListener('click', goTitle);
+els.btnRetry.addEventListener('click', retryGame);
+els.btnXpost.addEventListener('click', shareOnX);
+els.btnResume.addEventListener('click', togglePause);
+els.resultOl.addEventListener('click', e => {
+  if (e.target.closest('button')) return;
+  els.resultOl.classList.add('instant');
+});
+els.sound.addEventListener('click', () => {
+  SFX.init();
+  SFX.on = !SFX.on;
+  syncTitleCode();
+  if (SFX.on) SFX.key();
+});
+
+/* ---------- init ---------- */
+syncTitleCode();
+syncFlagBtns();
+showScreen('title');
+setState('ready', 'ready');
+
+/* ---------- debug hooks (#play-normal, #play-hard?slow ...) ---------- */
+if (location.hash.startsWith('#play-')){
+  const spec = location.hash.replace('#play-', '');
+  const [course, mod] = spec.split('?');
+  if (COURSES[course]){
+    if (mod === 'slow') flags.slow = true;
+    if (mod === 'nomiss') flags.nomiss = true;
+    syncFlagBtns(); syncTitleCode();
+    startGame(course);
+  }
+}
+</script>
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"4edd5f8ec12a48cfa682ab8261b80a79","spa":2}' crossorigin="anonymous"></script>
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"4edd5f8ec12a48cfa682ab8261b80a79","spa":2}' crossorigin="anonymous"></script>
+</body>
+</html>
